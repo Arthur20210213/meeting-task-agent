@@ -1,0 +1,30 @@
+# 复制为 config.yaml 并按需修改
+# config.yaml 不会提交到 Git（已在 .gitignore 中排除）
+
+# --- LLM 连接配置 ---
+llm:
+  # 模型提供商（deepseek / qwen / zhipu / openai）
+  provider: "deepseek"
+
+  # API 地址（OpenAI SDK 兼容格式）
+  # DeepSeek:  https://api.deepseek.com
+  # Qwen:      https://dashscope.aliyuncs.com/compatible-mode/v1
+  # 智谱:     https://open.bigmodel.cn/api/paas/v4
+  # OpenAI:    https://api.openai.com/v1
+  base_url: "https://api.deepseek.com"
+
+  # 模型名称
+  model: "deepseek-chat"
+
+  # API 密钥获取方式：优先按环境变量名读取（推荐，密钥不落盘）；
+  # 也可以直接填密钥明文，程序取不到同名环境变量时会把本字段当密钥用
+  api_key_env: "DEEPSEEK_API_KEY"
+
+# --- 生成参数 ---
+generation:
+  # 温度（0-2）：任务提取与改期判定需要稳定输出，取低值
+  temperature: 0.2
+  # 核采样阈值（0-1）
+  top_p: 0.95
+  # 单次最大输出 token 数
+  max_tokens: 4096

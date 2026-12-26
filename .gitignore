@@ -1,0 +1,13 @@
+# 含真实密钥的本地配置，禁止提交
+config.yaml
+
+# 运行时数据（任务表、会话记忆）
+data/task_table.json
+data/sessions/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 测试与运行临时文件
+*.json.tmp
