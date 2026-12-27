@@ -49,6 +49,7 @@ class OfficeAgent:
 			memory: ConversationMemory | None = None,
 			confirmer: Callable[[str], bool] | None = None,
 			today: date | None = None,
+			on_event: Callable[[str], None] | None = None,
 	) -> None:
 		"""
 		Args:
@@ -61,6 +62,8 @@ class OfficeAgent:
 			           默认弹交互式 y/N 提示（测试可注入假确认器）。
 			today:    "今天"的锚点日期，用于提示词里解析"本周五"这类相对说法；
 			           默认取系统当天。
+			on_event: 过程日志回调（GUI 用来把工具调用记录显示在窗口里）；
+			           不传时打印到终端，CLI 行为不变。
 		"""
 		self._llm = llm
 		self._tool_llm = tool_llm
@@ -69,7 +72,16 @@ class OfficeAgent:
 		self._memory = memory
 		self._confirmer = confirmer or _interactive_confirm
 		self._today = today or date.today()
+		self._on_event = on_event
 		self._registry = self._build_registry()
+
+
+	def _emit(self, msg: str) -> None:
+		"""输出一条过程日志：默认打印到终端，注入 on_event 时交给回调。"""
+		if self._on_event is not None:
+			self._on_event(msg)
+		else:
+			print(msg)
 
 
 	# ---- 工具定义（注册给 LLM 的 Function Calling）----
@@ -197,7 +209,7 @@ class OfficeAgent:
 				final = content or ""
 				break
 
-			print(f"  [回合 {round_no}] 模型请求调用 {len(tool_calls)} 个工具")
+			self._emit(f"  [回合 {round_no}] 模型请求调用 {len(tool_calls)} 个工具")
 			assistant_calls: list[ChatCompletionMessageFunctionToolCallParam] = []
 			results: list[tuple[str, str]] = []
 			for tc in tool_calls:
@@ -206,9 +218,9 @@ class OfficeAgent:
 					fn_args = json.loads(tc.function.arguments or "{}")
 				except json.JSONDecodeError:
 					fn_args = {}
-				print(f"    🔧 {fn_name}({json.dumps(fn_args, ensure_ascii=False)})")
+				self._emit(f"    🔧 {fn_name}({json.dumps(fn_args, ensure_ascii=False)})")
 				result = self._registry.execute(fn_name, **fn_args)
-				print(f"    📦 返回: {result[:200]}")
+				self._emit(f"    📦 返回: {result[:200]}")
 				last_tool_result = result
 				assistant_calls.append(ChatCompletionMessageFunctionToolCallParam(
 					id=tc.id, type="function",

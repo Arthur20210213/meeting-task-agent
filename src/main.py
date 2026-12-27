@@ -55,7 +55,7 @@ def _build_clients(cfg: Config):
 	return llm, tool_llm, pm
 
 
-def _build_agent(cfg: Config, auto_yes: bool, today: date, confirmer=None) -> OfficeAgent:
+def _build_agent(cfg: Config, auto_yes: bool, today: date, confirmer=None, on_event=None) -> OfficeAgent:
 	llm, tool_llm, pm = _build_clients(cfg)
 	store = TaskStore(get_prj_root() / "data" / "task_table.json")
 	memory = ConversationMemory(
@@ -66,7 +66,7 @@ def _build_agent(cfg: Config, auto_yes: bool, today: date, confirmer=None) -> Of
 	)
 	if confirmer is None and auto_yes:
 		confirmer = lambda detail: True  # --yes 免交互；默认弹 y/N 确认
-	return OfficeAgent(llm, tool_llm, pm, store, memory, confirmer=confirmer, today=today)
+	return OfficeAgent(llm, tool_llm, pm, store, memory, confirmer=confirmer, today=today, on_event=on_event)
 
 
 def _print_table(store: TaskStore) -> None:

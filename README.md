@@ -26,9 +26,11 @@ MeetingTask/
     sample_meeting.txt              # 示例会议纪要（脱敏）
     sample_reschedule.txt           # 示例改期请求
     test_minutes_two_same_name.txt  # 同名任务测试夹具
-  docs/screenshots/                 # 运行截图
+  docs/screenshots/                 # 运行截图（run.png 终端 / gui.png 客户端 / gui-gate.png 确认门）
+  docs/run-records/                 # 运行记录（01-04 CLI，05 客户端演示）
   src/
     main.py                 # 程序入口（CLI）
+    gui.py                  # 实验演示客户端（Tkinter，只用标准库）
     config.py               # 配置加载
     agents/office/
       task_extractor.py     # 纪要任务提取（LLM 结构化输出）
@@ -79,6 +81,20 @@ python src/main.py demo --today 2026-12-22
 
 改期执行前程序会展示变更明细并要求 y/N 确认；`ask --yes` 可跳过交互（测试/演示用）。
 
+### 实验演示客户端（可选，不新增依赖）
+
+除命令行外，还提供一个 Tkinter 演示窗口 `src/gui.py`（只用 Python 标准库，业务逻辑复用 `office_agent` / `task_planner` / `task_store`，与 CLI 等价）：
+
+```bash
+# 打开演示窗口：左侧一键演示 / 分步按钮，右侧过程记录、当前任务表与请求输入
+python src/gui.py
+
+# 启动后自动跑一遍全流程演示（截图 / 录屏用），并把过程记录导出为文本
+python src/gui.py --autorun demo --export out.txt
+```
+
+窗口逐步展示：① 导入纪要 → LLM 提取任务入库（新行高亮）→ ② 发起改期请求（弹出「用户确认门」对话框，可选取消 / 确认写入）→ ③ 再次导入同一纪要（防重跳过）→ ④⑤ 两个异常分支（同名任务追问编号、写入失败不留部分更新，用临时任务表运行不污染主表）。每个步骤都标注对应的智能体环节（感知 / 思考 / 行动 / 记忆）与验收标准，任务表实时刷新并高亮本次变更行，演示结束自动与预期结果核对。
+
 ## 示例输入与预期输出
 
 **输入**（`data/sample_meeting.txt` 的决议部分）：小林 2026-12-23 交《项目需求初稿》；小周 2026-12-24 完成审校，审校须在初稿提交后进行；小吴 2026-12-25 完成测试环境准备（无依赖）。
@@ -100,7 +116,7 @@ python src/main.py demo --today 2026-12-22
 python tests/run_tests.py
 ```
 
-覆盖老师测试用例表的五个场景（改期冲突 / 同日冲突 / 同名追问 / 取消保持 / 写入失败），外加防重、"审校晚于初稿保持原日期"反例与工作日工具，共 33 项断言，全部通过。运行记录见仓库 `docs/run-records/`（01 自动测试、02 全流程演示、03 同名追问、04 防重），运行截图见 `docs/screenshots/`。
+覆盖老师测试用例表的五个场景（改期冲突 / 同日冲突 / 同名追问 / 取消保持 / 写入失败），外加防重、"审校晚于初稿保持原日期"反例与工作日工具，共 33 项断言，全部通过。运行记录见仓库 `docs/run-records/`（01 自动测试、02 全流程演示、03 同名追问、04 防重、05 客户端演示），运行截图见 `docs/screenshots/`（`run.png` 终端、`gui.png` 演示客户端、`gui-gate.png` 确认门弹窗）。
 
 ## 课程代码复用与自主开发
 
@@ -112,3 +128,4 @@ python tests/run_tests.py
 | `src/tools/task_store.py` | **自主开发** | 纪要防重指纹、编号分配、原子写入（写失败不留部分更新） |
 | `src/agents/office/office_agent.py` | **自主开发** | 工具调用循环 + 程序级用户确认门（模型不能绕过确认直接改任务表） |
 | `src/agents/office/task_extractor.py`、`prompts/` | **自主开发** | 纪要任务提取的结构化输出与提示词 |
+| `src/gui.py` | **自主开发** | 实验演示客户端（Tkinter 标准库），过程记录 / 确认门弹窗 / 任务表高亮，业务逻辑与 CLI 一致 |
