@@ -1,11 +1,11 @@
 """任务计划器 — 改期冲突检查与新日期建议（纯程序逻辑，不调用模型）。
 
-职责（老师案例 4.2 步骤 03"检查约束"、4.3"审校日期的计算方法"）：
-  - propose(draft, review, next_day)：老师 4.3 的核心函数，签名与示例保持一致
-  - plan_reschedule(...)：把单点函数扩展到任务表 —— 找出受牵连的依赖任务，
+职责（改期流程中的"检查约束"与下游日期计算）：
+  - propose(draft, review, next_day)：单点顺延判断函数（沿用课程课件示例签名）
+  - plan_reschedule(...)：把单点函数扩展到任务表 —— 找出受牵连的下游任务，
     逐个给出"保持原日期 / 顺延到下一工作日"的建议
 
-重要边界（老师 4.3 要点 03）：本模块只给出建议，
+重要边界：本模块只给出建议，
 用户确认之前不修改任务表 —— 写入是 TaskStore.update_dates 的事。
 """
 
@@ -21,16 +21,16 @@ from tools.workday import next_workday
 
 
 def propose(draft: date, review: date, next_day: Callable[[date], date] = next_workday) -> date:
-	"""计算审校任务的建议日期（老师 4.3 示例函数，逻辑未改动）。
+	"""计算下游任务的建议日期（沿用课程示例 propose 函数，逻辑未改动）。
 
 	Args:
-		draft:   新的初稿日期（date 对象）。
-		review:  原审校日期（date 对象）。
+		draft:   上游任务的新截止日期（date 对象）。
+		review:  下游任务的原截止日期（date 对象）。
 		next_day: 工作日工具，默认用本项目的 next_workday。
 
 	Returns:
-		审校日期不晚于初稿日期（发生冲突）时，返回初稿后的下一工作日；
-		否则保留原审校日期不变。
+		下游日期不晚于上游新日期（发生冲突）时，返回上游新日期的下一工作日；
+		否则保留原日期不变。
 	"""
 	if review <= draft:
 		return next_day(draft)
@@ -50,8 +50,8 @@ class DateChange(BaseModel):
 class ReschedulePlan(BaseModel):
 	"""改期方案：目标任务 + 受牵连的依赖任务，共一组建议变更。
 
-	conflict_detected=True 表示发现了"审校不晚于初稿"这类依赖冲突；
-	False 表示只改目标任务，依赖任务全部保持原日期（老师 4.3 的反例测试）。
+	conflict_detected=True 表示发现了"下游日期不晚于上游新日期"的依赖冲突；
+	False 表示只改目标任务，下游任务全部保持原日期。
 	"""
 
 	changes: list[DateChange] = Field(default_factory=list)
@@ -61,11 +61,11 @@ class ReschedulePlan(BaseModel):
 def plan_reschedule(table: TaskTable, task_id: str, new_due: date) -> ReschedulePlan:
 	"""为目标任务设计改期方案，并检查依赖它的任务是否会日期冲突。
 
-	处理规则（老师案例 4.1 假设）：
-	  - 每项任务占一个工作日，审校最早安排在初稿后的下一个工作日；
-	  - 若依赖任务（如审校）的日期不晚于目标任务（如初稿）的新日期，
-	    则把依赖任务顺延到目标任务新日期的下一工作日；
-	  - 依赖任务被顺延后，它的下游任务按同样规则继续检查（防止连锁冲突）。
+	处理规则：
+	  - 依赖任务的截止日期须严格晚于上游任务的截止日期；
+	  - 若下游任务的日期不晚于上游任务的新日期，
+	    则把下游任务顺延到上游新日期的下一工作日；
+	  - 下游任务被顺延后，它的下游按同样规则继续检查（防止连锁冲突）。
 
 	Args:
 		table:   当前任务表（只读，不修改）。
@@ -91,7 +91,7 @@ def plan_reschedule(table: TaskTable, task_id: str, new_due: date) -> Reschedule
 		reason="用户请求改期",
 	))
 
-	# 第二步：逐层检查依赖目标任务的任务（审校依赖初稿 → 先查审校）。
+	# 第二步：逐层检查依赖目标任务的任务（下游依赖上游 → 先查直接下游）。
 	# 用队列把"被顺延任务的下游"继续纳入检查，避免连锁冲突漏检。
 	new_dates: dict[str, date] = {target.task_id: new_due}
 	queue: list[str] = [target.task_id]

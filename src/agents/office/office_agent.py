@@ -1,6 +1,6 @@
 """办公智能体主编排器 — 感知 / 思考 / 行动 / 记忆 四环节的落地。
 
-职责（老师 2.1 的四环节 + 4.2 的处理流程）：
+职责（智能体「感知 / 思考 / 行动 / 记忆」四环节）：
   - 感知：接收用户的会议纪要与改期请求文本
   - 思考：用 LLM + 工具调用（Function Calling）决定查哪条任务、要不要改期
   - 行动：调用注册工具完成 查询 → 冲突检查 → 确认 → 保存 → 回读
@@ -139,7 +139,7 @@ class OfficeAgent:
 		return table.model_dump_json(indent=2)
 
 	def _tool_query_task(self, ref: str) -> str:
-		"""按编号或名称查询；同名多条时返回追问提示（老师 4.5 用例 3）。"""
+		"""按编号或名称查询；同名多条时返回追问提示。"""
 		table = self._store.load()
 		rec = table.find(ref)
 		if rec is not None:
@@ -166,7 +166,7 @@ class OfficeAgent:
 		except KeyError as e:
 			return str(e)
 
-		# 把变更明细摆出来给用户看（老师 4.2 步骤 04"展示两项日期变更"）
+		# 把变更明细摆出来给用户看
 		lines = [f"  {c.task_id} {c.name}: {c.old_due} → {c.new_due}（{c.reason}）" for c in plan.changes]
 		detail = "拟执行的日期变更：\n" + "\n".join(lines)
 

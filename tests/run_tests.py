@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""任务改期功能的自动测试（老师 4.5 测试用例表 + 2.2 验收标准）。
+"""任务改期与依赖顺延功能的自动测试（验收标准与反例验证）。
 
 用法（在项目根目录执行）：
     python tests/run_tests.py
 
 特点：
   - 全部为确定性断言，不调用 LLM，跑一次约 1 秒；
-  - 覆盖老师 4.5 的五个测试用例，外加防重、同名追问、"审校晚于初稿不变"反例；
+  - 覆盖冲突顺延、同日改期、同名追问、取消、写入失败五个核心用例，外加防重、无冲突反例与确认分支；
   - 退出码 0 = 全部通过，非 0 = 有用例失败（可直接做提交前检查）。
 """
 
@@ -23,6 +23,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 
 from agents.office.office_agent import OfficeAgent  # noqa: E402
 from agents.office.task_planner import plan_reschedule, propose  # noqa: E402
+from main import baseline_table  # noqa: E402
 from tools.task_store import AmbiguousTaskError, TaskStore  # noqa: E402
 from tools.workday import next_workday  # noqa: E402
 
@@ -52,31 +53,26 @@ def make_store(tmp: Path) -> TaskStore:
 
 
 def seed_meeting(store: TaskStore) -> None:
-	"""把示例纪要的提取结果写入任务表（提取环节由 LLM 完成，测试注入确定数据）。"""
-	minutes = Path(__file__).resolve().parent.parent / "data" / "sample_meeting.txt"
-	text = minutes.read_text(encoding="utf-8")
-	extracted = [
-		{"name": "项目需求初稿", "owner": "小林", "due": "2026-12-23", "depends_on_names": []},
-		{"name": "初稿审校", "owner": "小周", "due": "2026-12-24", "depends_on_names": ["项目需求初稿"]},
-		{"name": "测试环境准备", "owner": "小吴", "due": "2026-12-25", "depends_on_names": []},
-	]
-	store.add_from_minutes(text, extracted)
+	"""写入软件版本基线任务表（A01→A02→A03 依赖链 + 独立任务 A04，不记录推进会纪要指纹）。"""
+	store.save(baseline_table())
 
 
 def test_fields(tmp: Path) -> None:
-	print("\n[1] 入库字段与编号分配")
+	print("\n[1] 基线任务字段与依赖关系")
 	store = make_store(tmp)
 	seed_meeting(store)
 	table = store.load()
-	check("任务数为 3", len(table.tasks) == 3, f"实际 {len(table.tasks)}")
-	check("编号顺次 A01/A02/A03", [t.task_id for t in table.tasks] == ["A01", "A02", "A03"])
+	check("任务数为 4", len(table.tasks) == 4, f"实际 {len(table.tasks)}")
+	check("编号顺次 A01/A02/A03/A04", [t.task_id for t in table.tasks] == ["A01", "A02", "A03", "A04"])
 	a02 = table.find("A02")
-	check("A02 依赖 A01（审校依赖初稿）", a02 is not None and a02.depends_on == ["A01"], str(a02))
+	check("A02 依赖 A01（开发联调依赖需求冻结）", a02 is not None and a02.depends_on == ["A01"], str(a02))
+	a03 = table.find("A03")
+	check("A03 依赖 A02（回归测试依赖开发联调）", a03 is not None and a03.depends_on == ["A02"], str(a03))
 	check("日期解析正确", table.find("A01").due == date(2026, 12, 23))
 
 
 def test_case1_reschedule_conflict(tmp: Path) -> None:
-	print("\n[2] 老师 4.5 用例 1：周三初稿改到周五 → 建议审校移至下周一")
+	print("\n[2] 用例 1：需求冻结周三改到周五 → 开发联调移至下周一，回归测试链式顺延")
 	store = make_store(tmp)
 	seed_meeting(store)
 	plan = plan_reschedule(store.load(), "A01", date(2026, 12, 25))
@@ -85,10 +81,13 @@ def test_case1_reschedule_conflict(tmp: Path) -> None:
 	check("A01 改为 2026-12-25", by_id["A01"].new_due == date(2026, 12, 25))
 	check("A02 建议移到 2026-12-28（下周一）", by_id["A02"].new_due == date(2026, 12, 28),
 	      f"实际 {by_id['A02'].new_due}")
+	check("A03 被 A02 链式顺延到 2026-12-29（周二）", by_id["A03"].new_due == date(2026, 12, 29),
+	      f"实际 {by_id['A03'].new_due}")
+	check("A04 无依赖不受影响（变更共 3 条）", "A04" not in by_id and len(plan.changes) == 3)
 
 
 def test_case2_same_day(tmp: Path) -> None:
-	print("\n[3] 老师 4.5 用例 2：初稿与审校改为同一天 → 识别冲突")
+	print("\n[3] 用例 2：需求冻结改到与联调同日（12-24） → 识别冲突")
 	store = make_store(tmp)
 	seed_meeting(store)
 	plan = plan_reschedule(store.load(), "A01", date(2026, 12, 24))  # 与 A02 原日期同一天
@@ -98,18 +97,18 @@ def test_case2_same_day(tmp: Path) -> None:
 
 
 def test_case3_same_name(tmp: Path) -> None:
-	print("\n[4] 老师 4.5 用例 3：同名任务有两条 → 追问任务编号，不覆盖记录")
+	print("\n[4] 用例 3：同名任务有两条 → 追问任务编号，不覆盖记录")
 	store = make_store(tmp)
 	minutes = (Path(__file__).resolve().parent.parent / "data" / "test_minutes_two_same_name.txt").read_text(encoding="utf-8")
 	store.add_from_minutes(minutes, [
-		{"name": "接口文档更新", "owner": "小郑", "due": "2026-12-24", "depends_on_names": []},
-		{"name": "接口文档更新", "owner": "小王", "due": "2026-12-25", "depends_on_names": []},
+		{"name": "联调环境修复", "owner": "郑凯", "due": "2026-12-24", "depends_on_names": []},
+		{"name": "联调环境修复", "owner": "高翔", "due": "2026-12-25", "depends_on_names": []},
 	])
 	before = store.load().model_dump_json()
 
 	raised = None
 	try:
-		store.find_by_name_or_raise("接口文档更新")
+		store.find_by_name_or_raise("联调环境修复")
 	except AmbiguousTaskError as e:
 		raised = str(e)
 	check("按名称查询抛出 AmbiguousTaskError", raised is not None, "未抛出")
@@ -118,7 +117,7 @@ def test_case3_same_name(tmp: Path) -> None:
 
 
 def test_case4_cancel(tmp: Path) -> None:
-	print("\n[5] 老师 4.5 用例 4：用户取消改期 → 两项日期保持不变")
+	print("\n[5] 用例 4：用户取消改期 → 所有日期保持不变")
 	store = make_store(tmp)
 	seed_meeting(store)
 	before = store.load().model_dump_json()
@@ -131,7 +130,7 @@ def test_case4_cancel(tmp: Path) -> None:
 
 
 def test_case5_write_failure(tmp: Path) -> None:
-	print("\n[6] 老师 4.5 用例 5：写入失败 → 报告失败，不留下部分更新")
+	print("\n[6] 用例 5：写入失败 → 报告失败，不留下部分更新")
 	store = make_store(tmp)
 	seed_meeting(store)
 	# 真实写入失败：把任务表文件设成只读，load 能读、写入时 os.replace 会被系统拒绝
@@ -148,12 +147,12 @@ def test_case5_write_failure(tmp: Path) -> None:
 
 
 def test_no_conflict_unchanged(tmp: Path) -> None:
-	print("\n[7] 老师 4.3 反例：审校晚于初稿新日期 → 原日期不变")
+	print("\n[7] 反例：下游日期晚于上游新日期 → 原日期不变")
 	check("propose(周三, 下周三) 返回原日期",
 	      propose(date(2026, 12, 23), date(2026, 12, 30)) == date(2026, 12, 30))
 	store = make_store(tmp)
 	seed_meeting(store)
-	# 只把 A01 从周三挪到周四（2026-12-24 前一天 2026-12-23 → 2026-12-22? 这里用 12-22 周二）
+	# 只把 A01 从周三提前到周二（2026-12-22），早于 A02 的 2026-12-24，不触发顺延
 	plan = plan_reschedule(store.load(), "A01", date(2026, 12, 22))
 	check("无冲突时 conflict_detected=False", not plan.conflict_detected)
 	check("只有目标任务一条变更", len(plan.changes) == 1, str(len(plan.changes)))
@@ -161,10 +160,10 @@ def test_no_conflict_unchanged(tmp: Path) -> None:
 
 
 def test_dedup_minutes(tmp: Path) -> None:
-	print("\n[8] 老师 2.2 验收标准：同一条通知输入两次，只保留一条对应记录")
+	print("\n[8] 防重标准：同一份纪要输入两次，只保留对应记录")
 	store = make_store(tmp)
 	text = (Path(__file__).resolve().parent.parent / "data" / "sample_meeting.txt").read_text(encoding="utf-8")
-	extracted = [{"name": "项目需求初稿", "owner": "小林", "due": "2026-12-23", "depends_on_names": []}]
+	extracted = [{"name": "灰度发布观察", "owner": "高翔", "due": "2026-12-30", "depends_on_names": []}]
 	_, added1, is_new1 = store.add_from_minutes(text, extracted)
 	_, added2, is_new2 = store.add_from_minutes(text, extracted)  # 同一份纪要再来一次
 	check("第一次入库成功", is_new1 and added1 == ["A01"])
@@ -173,7 +172,7 @@ def test_dedup_minutes(tmp: Path) -> None:
 
 
 def test_confirm_happy_path(tmp: Path) -> None:
-	print("\n[9] 老师 4.4 确认分支：确认后保存并回读核对")
+	print("\n[9] 确认分支：确认后保存并回读核对")
 	store = make_store(tmp)
 	seed_meeting(store)
 	agent = OfficeAgent(None, None, None, store, memory=None, confirmer=lambda detail: True)
@@ -181,7 +180,7 @@ def test_confirm_happy_path(tmp: Path) -> None:
 	check("返回保存并回读说明", "已保存并回读核对" in result, result)
 	check("回读 A01=2026-12-25", store.load().find("A01").due == date(2026, 12, 25))
 	check("回读 A02=2026-12-28", store.load().find("A02").due == date(2026, 12, 28))
-	check("A03 不受影响", store.load().find("A03").due == date(2026, 12, 25))
+	check("回读 A03=2026-12-29（链式顺延）", store.load().find("A03").due == date(2026, 12, 29))
 	# 回读结果里带上当前期限快照，便于报告引用
 	snapshot = json.loads(result[result.index("{"):])
 	check("返回快照含 A02 新日期", snapshot.get("A02") == "2026-12-28", str(snapshot))
